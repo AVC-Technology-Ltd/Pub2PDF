@@ -242,19 +242,57 @@ def repair(xhtml: str, raw: str | None) -> str:
 
 
 # --------------------------------------------------------------------------- printing
+def headless_blocked() -> bool:
+    """True if a group policy turns off Edge's headless mode (HeadlessModeEnabled = 0)."""
+    for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(root, r"SOFTWARE\Policies\Microsoft\Edge") as k:
+                if winreg.QueryValueEx(k, "HeadlessModeEnabled")[0] == 0:
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def _edge_error(stderr: bytes) -> str:
+    """The last meaningful line of Edge's error output, without Chromium's log prefix."""
+    lines = [re.sub(r"^\[[^\]]*\]\s*", "", ln).strip()
+             for ln in stderr.decode("utf-8", errors="replace").splitlines()]
+    lines = [ln for ln in lines if ln and "DevTools listening" not in ln]
+    return lines[-1][:300] if lines else ""
+
+
+_attempts = 0  # unique Edge profile folder per attempt
+
+
 def print_to_pdf(page: Path, pdf: Path, profile: Path, timeout: int = 180) -> None:
+    """Print page to pdf with headless Edge. Tries the new headless mode, then the old one; each
+    attempt gets its own fresh profile so a lingering Edge process can't take the job over."""
+    global _attempts
     edge = find_edge()
-    if pdf.exists():
-        pdf.unlink()
-    args = [str(edge), "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-            "--disable-extensions", "--no-pdf-header-footer", f"--user-data-dir={profile}",
-            f"--print-to-pdf={pdf}", page.as_uri()]
-    try:
-        subprocess.run(args, capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
-    except subprocess.TimeoutExpired:
-        raise ConversionError("Edge took too long to create the PDF.") from None
-    if not pdf.exists() or pdf.stat().st_size == 0:
-        raise ConversionError("Edge did not create the PDF.")
+    if headless_blocked():
+        raise ConversionError("Your organisation's Edge settings block background (headless) mode, which "
+                              "Pub2PDF needs to create PDFs. Ask your IT team about the Edge policy "
+                              "'HeadlessModeEnabled'.")
+    problems = []
+    for mode in ("--headless=new", "--headless"):
+        if pdf.exists():
+            pdf.unlink()
+        _attempts += 1
+        args = [str(edge), mode, "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+                "--disable-extensions", "--disable-background-mode", "--no-pdf-header-footer",
+                "--print-to-pdf-no-header", f"--user-data-dir={profile}-{_attempts}",
+                f"--print-to-pdf={pdf}", page.as_uri()]
+        try:
+            r = subprocess.run(args, capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            problems.append("took too long")
+            continue
+        if pdf.exists() and pdf.stat().st_size > 0:
+            return
+        detail = _edge_error(r.stderr)
+        problems.append(f"exit code {r.returncode}" + (f": {detail}" if detail else ""))
+    raise ConversionError("Edge did not create the PDF (" + "; ".join(problems) + ").")
 
 
 class Converter:
