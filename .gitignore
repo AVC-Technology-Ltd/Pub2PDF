@@ -1,4 +1,20 @@
-*.pdf
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+
+# Build output
+build/
+dist/
+# libmspub tools are downloaded by packaging/fetch_libmspub.py, not committed
+vendor/
+*.zip
+*.zip.sha256
+selftest.txt
+
+# Never commit users' documents or conversions
 *.pub
+*.pdf
 *.xhtml
-*.raw.txt

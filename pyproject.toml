@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pub2pdf"
+version = "1.0.0b1"
+description = "Free, offline Microsoft Publisher (.pub) to PDF converter for Windows"
+readme = "README.md"
+license = "Apache-2.0"
+authors = [{ name = "AVC Technology Ltd" }]
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6-Essentials>=6.7",
+    "Pillow>=10",
+]
+
+[project.optional-dependencies]
+# zstandard unpacks the MSYS2 packages in packaging/fetch_libmspub.py
+dev = ["pytest>=8", "pyinstaller>=6.10", "zstandard>=0.22"]
+
+[project.gui-scripts]
+pub2pdf = "pub2pdf.__main__:entry"
+
+[tool.setuptools]
+packages = ["pub2pdf"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
